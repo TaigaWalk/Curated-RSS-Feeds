@@ -84,7 +84,14 @@ def get_reactions(ts):
         "timestamp": ts
     }
     resp = requests.get(url, headers={"Authorization": f"Bearer {SLACK_BOT_TOKEN}"}, params=params)
-    return resp.json().get("message", {}).get("reactions", [])
+    response_data = resp.json()
+    
+    if not response_data.get("ok"):
+        print(f"⚠️ Error getting reactions for message {ts}: {response_data.get('error', 'unknown error')}")
+        return []
+    
+    reactions = response_data.get("message", {}).get("reactions", [])
+    return reactions
 
 def get_user_info(user_id):
     """Get user information from Slack"""
@@ -276,6 +283,12 @@ def check_message_acknowledgments():
                 
                 # Check for thumbs up reactions
                 reactions = get_reactions(ts)
+                
+                if reactions:
+                    emoji_names = [r.get("name", "unknown") for r in reactions]
+                    print(f"🔍 Checking message {ts} (ticket {ticket_key}) - found reactions: {', '.join(emoji_names)}")
+                else:
+                    print(f"🔍 Checking message {ts} (ticket {ticket_key}) - no reactions found")
                 
                 for reaction in reactions:
                     if reaction["name"].startswith("thumbsup") or reaction["name"].startswith("+1") or reaction["name"].startswith("thumbs_up"):

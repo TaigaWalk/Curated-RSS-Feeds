@@ -4,13 +4,13 @@ This script monitors multiple RSS feeds for security alerts related to specific 
 
 ## Features
 
-- **Multi-Source RSS Filtering**: Monitors BleepingComputer, CISA, HackerNews, Krebs, and DarkReading RSS feeds
-- **Keyword Matching**: Filters entries based on customizable product and threat keywords
-- **Slack Integration**: Posts formatted alerts to Slack with source, title, and JIRA ticket links
-- **JIRA Integration**: Creates JIRA tickets as subtasks linked to a security epic
+- **Multi-Source RSS Filtering**: Monitors BleepingComputer, CISA, HackerNews, Krebs, DarkReading, Wiz Cloud Threat Landscape, and Open Source Malware RSS feeds
+- **Keyword Matching**: Filters entries based on customizable product and threat keywords (whole-word, case-insensitive), with an optional exclusion list to cut noise
+- **Slack Integration**: Posts formatted alerts to Slack with source, title, JIRA ticket link, and a direct link to the article
+- **JIRA Integration**: Creates JIRA tickets as Tasks under a security epic
 - **Automated Acknowledgment**: Monitors for thumbs up reactions and assigns tickets to the first person who acknowledges
 - **Ticket Status Management**: Automatically transitions tickets to "In Progress" upon acknowledgment
-- **Duplicate Prevention**: Uses cache files to avoid creating duplicate tickets
+- **Duplicate Prevention**: Uses cache files to avoid creating duplicate tickets; the cache is saved after each alert, so an interrupted run doesn't re-alert items it already handled
 - **Acknowledgment Monitoring**: Separate script to continuously check for acknowledgments and manage ticket assignments
 
 ## Setup
@@ -36,7 +36,7 @@ export SLACK_CHANNEL_ID="C1234567890"
 export JIRA_URL="https://your-domain.atlassian.net"
 export JIRA_EMAIL="your-email@company.com"
 export JIRA_API_TOKEN="your-jira-api-token"
-export JIRA_EPIC_KEY="ABC-123"  # The epic key where tickets will be created as subtasks
+export JIRA_EPIC_KEY="ABC-123"  # The epic that new tickets are created under
 export JIRA_PROJECT_KEY="ABC"   # The project key for ticket creation
 ```
 
@@ -107,19 +107,22 @@ python filter_rss_cisa.py
 python filter_rss_hackernews.py
 python filter_rss_krebs.py
 python filter_rss_darkreading.py
+python filter_rss_wiz.py
+python filter_rss_opensourcemalware.py
 ```
 
 ## How It Works
 
 ### 1. RSS Processing
-1. **RSS Parsing**: Fetches and parses the RSS feed
-2. **Keyword Filtering**: Matches entries against customizable product and threat keyword lists
-3. **Duplicate Check**: Uses a cache file to track previously processed entries
+1. **RSS Parsing**: Fetches the feed with `requests` using a browser User-Agent (some feeds return 403 or bot challenges to the default feedparser client), then parses it with `feedparser`. If the request fails, it falls back to `feedparser.parse(url)`.
+2. **Keyword Filtering**: Matches entries against customizable product and threat keyword lists (whole-word, case-insensitive), then drops any entry that contains an excluded keyword
+3. **Duplicate Check**: Uses a cache file to track previously processed entries. The cache is written after every alert, not only at the end of the run.
+
+The Wiz and Open Source Malware filters only evaluate items whose `pubDate` parses to 2026 or later (`MIN_PUB_YEAR`). Older or undated items are skipped, so the first run doesn't flood the backlog with historical posts.
 
 ### 2. Alert Creation
 4. **JIRA Ticket Creation**: For each new alert:
-   - Creates a subtask under the specified epic
-   - Sets medium priority
+   - Creates a Task under the specified epic
    - Includes comprehensive description with source link and detected keywords
    - Adds relevant labels
 5. **Slack Notification**: Posts formatted alerts to the configured Slack channel
@@ -136,19 +139,24 @@ python filter_rss_darkreading.py
 Alerts are posted in a clean, consistent format with unique emojis for each source:
 
 ```
-🧠 Source: BleepingComputer
+🧠 BleepingComputer
 Title: [Article Title]
 JIRA Ticket: ABC-123
+Link: View Article
 ```
 
 **Source Emojis:**
 - **🧠 BleepingComputer** - Brain emoji for intelligence/security news
 - **🛡️ CISA** - Shield emoji for government security advisories
-- **📰 HackerNews** - Newspaper emoji for tech news
+- **💻 HackerNews** - Laptop emoji for tech news
 - **🔍 Krebs** - Magnifying glass emoji for investigative journalism
-- **🌙 DarkReading** - Moon emoji for "dark" security news
+- **🌑 DarkReading** - New moon emoji for "dark" security news
+- **`:wiz:` Wiz Cloud Threat Landscape** - Custom Slack emoji
+- **`:opensourcemalware:` Open Source Malware** - Custom Slack emoji
 
-The ticket number is a clickable link that takes you directly to the JIRA ticket.
+The Wiz and Open Source Malware alerts use custom emoji. Add emoji with those names to your Slack workspace, or change the first line of the message in each script; otherwise Slack shows the raw `:name:` text.
+
+The ticket number is a clickable link that takes you directly to the JIRA ticket, and "View Article" links to the original post.
 
 ## Acknowledgment Workflow
 
@@ -167,11 +175,10 @@ Each ticket includes:
 - **Description**: 
   - Source information and publication date
   - Original RSS description
-  - Detected product and threat keywords
+  - Detected keywords (products, threats, and other keywords)
   - Action required section
   - Auto-generation timestamp
-- **Type**: Sub-task (linked to the security epic)
-- **Priority**: Medium
+- **Type**: Task (created under the security epic)
 - **Labels**: security-alert, rss-feed, [source], auto-generated, cti
 
 ## Customization
@@ -182,7 +189,12 @@ You can customize the keyword lists in each script:
 
 - `PRODUCT_KEYWORDS`: Add products and technologies your organization uses
 - `THREAT_KEYWORDS`: Add security threat terms that will trigger alerts
-- `OTHER_KEYWORDS`: Add company names, industry-specific terms, or other relevant keywords
+- `OTHER_KEYWORDS`: Add company names, industry-specific terms, or other relevant keywords (shown as "Other Keywords" in the ticket)
+- `EXCLUDED_KEYWORDS`: Checked after an entry matches. If any excluded keyword appears, the entry gets no ticket, no Slack post, and is left out of the filtered XML. Leave it empty to exclude nothing.
+
+Matching is whole-word and case-insensitive: each keyword is escaped and wrapped in `\b` word boundaries, so a short keyword like `duo` won't match inside `duology`.
+
+The lists ship empty in this repo. Fill them in with terms relevant to your organization.
 
 ### JIRA Fields
 
@@ -214,6 +226,8 @@ The script includes detailed logging. Check the console output for:
 - `filter_rss_hackernews.py`: HackerNews RSS filter
 - `filter_rss_krebs.py`: Krebs on Security RSS filter
 - `filter_rss_darkreading.py`: DarkReading RSS filter
+- `filter_rss_wiz.py`: Wiz Cloud Threat Landscape RSS filter (2026+ items only)
+- `filter_rss_opensourcemalware.py`: Open Source Malware RSS filter (2026+ items only)
 - `check_acknowledgments.py`: Monitors Slack for acknowledgments and manages JIRA ticket assignments
 
 ### Support Files
@@ -233,6 +247,8 @@ Each RSS source has its own GitHub Actions workflow that can be triggered manual
 - **🔄 HackerNews RSS Filter** - `.github/workflows/rss-filter-hackernews.yml`
 - **🔄 Krebs RSS Filter** - `.github/workflows/rss-filter-krebs.yml`
 - **🔄 DarkReading RSS Filter** - `.github/workflows/rss-filter-darkreading.yml`
+- **🔄 Wiz Cloud Threat Landscape RSS Filter** - `.github/workflows/rss-filter-wiz.yml`
+- **🔄 Open Source Malware RSS Filter** - `.github/workflows/rss-filter-opensourcemalware.yml`
 - **🔄 Acknowledgment Monitor** - `.github/workflows/check-acknowledgments.yml`
 
 ### Setting up GitHub Actions (Recommended Production Setup)
@@ -266,7 +282,7 @@ The `check_acknowledgments.py` script provides continuous monitoring of Slack me
   - Standard bot format: `JIRA Ticket: <***/browse/ABCTICKET-1975|ABCTICKET-1975>`
   - Plain text references: `ABCTICKET-1975`
   - JIRA URLs: `https://.../browse/ABCTICKET-1975`
-- **Reaction Detection**: Monitors for thumbs up reactions (👍, +1, thumbs_up)
+- **Reaction Detection**: Monitors for thumbs up reactions (👍, +1, thumbs_up), checks Slack's `ok` field on each `reactions.get` call, and logs any API error and the reactions found on each message
 - **User Assignment**: Automatically assigns JIRA tickets to the first person who acknowledges
 - **Status Management**: Transitions tickets to "In Progress" upon acknowledgment
 - **Thread Management**: Posts acknowledgment confirmations in Slack threads
@@ -346,6 +362,10 @@ The script provides detailed statistics including:
 | BleepingComputer    | `filter_rss_bleeping.py`               | `feeds/bleeping-products.xml`       |
 | Krebs on Security   | `filter_rss_krebs.py`                  | `feeds/krebs-products.xml`          |
 | Dark Reading        | `filter_rss_darkreading.py`            | `feeds/darkreading-products.xml`    |
+| Wiz Cloud Threat Landscape* | `filter_rss_wiz.py`            | `feeds/wiz-products.xml`            |
+| Open Source Malware* | `filter_rss_opensourcemalware.py`     | `feeds/opensourcemalware-products.xml` |
+
+\* Only items with a `pubDate` in 2026 or later are evaluated.
 
 ---
 
@@ -359,18 +379,24 @@ Curated-RSS-Feeds/
 │   ├── rss-filter-hackernews.yml
 │   ├── rss-filter-krebs.yml
 │   ├── rss-filter-darkreading.yml
+│   ├── rss-filter-wiz.yml
+│   ├── rss-filter-opensourcemalware.yml
 │   └── check-acknowledgments.yml
 ├── feeds/                          # Generated RSS feed outputs
 │   ├── hackernews-products.xml
 │   ├── cisa-products.xml
 │   ├── bleeping-products.xml
 │   ├── krebs-products.xml
-│   └── darkreading-products.xml
+│   ├── darkreading-products.xml
+│   ├── wiz-products.xml
+│   └── opensourcemalware-products.xml
 ├── filter_rss_hackernews.py        # HackerNews RSS filter
 ├── filter_rss_cisa.py              # CISA advisories RSS filter
 ├── filter_rss_bleeping.py          # BleepingComputer RSS filter
 ├── filter_rss_krebs.py             # Krebs on Security RSS filter
 ├── filter_rss_darkreading.py       # DarkReading RSS filter
+├── filter_rss_wiz.py               # Wiz Cloud Threat Landscape RSS filter
+├── filter_rss_opensourcemalware.py # Open Source Malware RSS filter
 ├── check_acknowledgments.py        # Acknowledgment monitoring script
 ├── requirements.txt                 # Python dependencies
 ├── README.md                       # This file
