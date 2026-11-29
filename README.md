@@ -151,10 +151,8 @@ Link: View Article
 - **💻 HackerNews** - Laptop emoji for tech news
 - **🔍 Krebs** - Magnifying glass emoji for investigative journalism
 - **🌑 DarkReading** - New moon emoji for "dark" security news
-- **`:wiz:` Wiz Cloud Threat Landscape** - Custom Slack emoji
-- **`:opensourcemalware:` Open Source Malware** - Custom Slack emoji
-
-The Wiz and Open Source Malware alerts use custom emoji. Add emoji with those names to your Slack workspace, or change the first line of the message in each script; otherwise Slack shows the raw `:name:` text.
+- **☁️ Wiz Cloud Threat Landscape** - Cloud emoji for cloud threat research
+- **🦠 Open Source Malware** - Microbe emoji for malicious packages
 
 The ticket number is a clickable link that takes you directly to the JIRA ticket, and "View Article" links to the original post.
 
