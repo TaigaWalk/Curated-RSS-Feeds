@@ -5,9 +5,9 @@ import base64
 import time
 import re
 try:
-    from zoneinfo import ZoneInfo
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
     TZ = ZoneInfo("America/New_York")
-except ImportError:
+except (ImportError, ZoneInfoNotFoundError):
     TZ = None
 
 SOURCE_FEED = "https://www.bleepingcomputer.com/feed/"
@@ -43,6 +43,38 @@ THREAT_KEYWORDS = [
 OTHER_KEYWORDS = [
 ]
 
+# Keywords that exclude an entry from alerts (applied after inclusion match)
+EXCLUDED_KEYWORDS = [
+]
+
+def keyword_matches(text, keyword):
+    """
+    Check if a keyword matches in text using word boundaries for literal string matching.
+    Handles both single words and multi-word phrases.
+    """
+    text_lower = text.lower()
+    keyword_lower = keyword.lower()
+    
+    # Escape special regex characters
+    escaped_keyword = re.escape(keyword_lower)
+    
+    # For multi-word phrases, use word boundaries around the whole phrase
+    # For single words, use word boundaries
+    pattern = r'\b' + escaped_keyword + r'\b'
+    
+    return bool(re.search(pattern, text_lower))
+
+def find_keywords_in_text(keywords, text):
+    """
+    Find all keywords that match in text using word boundary matching.
+    Returns a list of matching keywords.
+    """
+    found = []
+    for kw in keywords:
+        if keyword_matches(text, kw):
+            found.append(kw)
+    return found
+
 SLACK_BOT_TOKEN = os.environ.get("SLACK_BOT_TOKEN")
 SLACK_CHANNEL_ID = os.environ.get("SLACK_CHANNEL_ID")
 
@@ -61,8 +93,19 @@ else:
     seen_links = set()
     print("📋 No cache file found, starting fresh")
 
+# Browser-like User-Agent to reduce Cloudflare bot challenges (403 / "Just a moment...")
+FEED_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/rss+xml, application/xml, text/xml, */*",
+}
 print(f"🌐 Fetching RSS feed from: {SOURCE_FEED}")
-parsed = feedparser.parse(SOURCE_FEED)
+try:
+    resp = requests.get(SOURCE_FEED, timeout=30, headers=FEED_HEADERS)
+    print(f"🔬 Feed fetch: status={resp.status_code}")
+    parsed = feedparser.parse(resp.content)
+except Exception as e:
+    print(f"🔬 Feed fetch/parse error: {e}")
+    parsed = feedparser.parse(SOURCE_FEED)
 print(f"📰 Found {len(parsed.entries)} total entries in RSS feed")
 
 output_dir = os.path.join(os.path.dirname(__file__), "feeds")
@@ -84,28 +127,38 @@ for entry in parsed.entries:
     combined = (str(getattr(entry, 'title', '')) + ' ' + str(getattr(entry, 'description', ''))).lower()
 
     if (
-        (any(p.lower() in combined for p in PRODUCT_KEYWORDS) and any(t.lower() in combined for t in THREAT_KEYWORDS))
-        or (any(t.lower() in combined for t in THREAT_KEYWORDS) and any(c.lower() in combined for c in OTHER_KEYWORDS))
-        or (any(p.lower() in combined for p in PRODUCT_KEYWORDS) and any(t.lower() in combined for t in THREAT_KEYWORDS) and any(c.lower() in combined for c in OTHER_KEYWORDS))
+        (any(keyword_matches(combined, p) for p in PRODUCT_KEYWORDS) and any(keyword_matches(combined, t) for t in THREAT_KEYWORDS))
+        or (any(keyword_matches(combined, t) for t in THREAT_KEYWORDS) and any(keyword_matches(combined, c) for c in OTHER_KEYWORDS))
+        or (any(keyword_matches(combined, p) for p in PRODUCT_KEYWORDS) and any(keyword_matches(combined, t) for t in THREAT_KEYWORDS) and any(keyword_matches(combined, c) for c in OTHER_KEYWORDS))
     ):
-        print(f"✅ Found matching entry: {str(getattr(entry, 'title', ''))[:50]}...")
-        if getattr(entry, 'link', None) and entry.link not in seen_links:
-            matched_entries.append(entry)
-            new_links.add(entry.link)
-            print(f"🆕 New entry - will create ticket and send notification")
+        if any(keyword_matches(combined, e) for e in EXCLUDED_KEYWORDS):
+            print(f"🚫 Excluded (EXCLUDED_KEYWORDS): {str(getattr(entry, 'title', ''))[:50]}...")
         else:
-            print(f"📋 Entry already seen - skipping notification")
+            print(f"✅ Found matching entry: {str(getattr(entry, 'title', ''))[:50]}...")
+            if getattr(entry, 'link', None) and entry.link not in seen_links:
+                matched_entries.append(entry)
+                new_links.add(entry.link)
+                print(f"🆕 New entry - will create ticket and send notification")
+            else:
+                print(f"📋 Entry already seen - skipping notification")
 
-        item = SubElement(channel, "item")
-        SubElement(item, "title").text = str(getattr(entry, 'title', ''))
-        SubElement(item, "link").text = str(getattr(entry, 'link', ''))
-        SubElement(item, "description").text = str(getattr(entry, 'description', ''))
-        SubElement(item, "pubDate").text = str(getattr(entry, 'published', ''))
+            item = SubElement(channel, "item")
+            SubElement(item, "title").text = str(getattr(entry, 'title', ''))
+            SubElement(item, "link").text = str(getattr(entry, 'link', ''))
+            SubElement(item, "description").text = str(getattr(entry, 'description', ''))
+            SubElement(item, "pubDate").text = str(getattr(entry, 'published', ''))
 
 print(f"📊 Summary: {len(matched_entries)} new entries to process, {len(new_links)} new links")
 
 with open(output_path, "wb") as f:
     f.write(tostring(rss, encoding="utf-8"))
+
+
+def persist_seen_cache():
+    """Write dedupe cache after each processed alert so timeouts still preserve progress."""
+    with open(CACHE_FILE, "w") as f:
+        json.dump(list(seen_links), f)
+
 
 def get_reactions(ts):
     url = "https://slack.com/api/reactions.get"
@@ -250,6 +303,9 @@ def post_to_slack(entry, ticket_key=None):
     if ticket_key:
         jira_url = f"{JIRA_URL}/browse/{ticket_key}"
         message_parts.append(f"JIRA Ticket: <{jira_url}|{ticket_key}>")
+    article_link = getattr(entry, 'link', '')
+    if article_link:
+        message_parts.append(f"Link: <{article_link}|View Article>")
     text = "\n".join(message_parts)
     msg = {
         "channel": SLACK_CHANNEL_ID,
@@ -302,15 +358,15 @@ def create_jira_ticket(entry):
             {"type": "heading", "attrs": {"level": 3}, "content": [{"type": "text", "text": "Keywords Detected"}]},
             {"type": "paragraph", "content": [
                 {"type": "text", "text": "Products: "},
-                {"type": "text", "text": ", ".join([kw for kw in PRODUCT_KEYWORDS if kw.lower() in (entry.title + ' ' + clean_description).lower()])}
+                {"type": "text", "text": ", ".join(find_keywords_in_text(PRODUCT_KEYWORDS, entry.title + ' ' + clean_description))}
             ]},
             {"type": "paragraph", "content": [
                 {"type": "text", "text": "Threats: "},
-                {"type": "text", "text": ", ".join([kw for kw in THREAT_KEYWORDS if kw.lower() in (entry.title + ' ' + clean_description).lower()])}
+                {"type": "text", "text": ", ".join(find_keywords_in_text(THREAT_KEYWORDS, entry.title + ' ' + clean_description))}
             ]},
             {"type": "paragraph", "content": [
-                {"type": "text", "text": "Customers: "},
-                {"type": "text", "text": ", ".join([kw for kw in OTHER_KEYWORDS if kw.lower() in (entry.title + ' ' + clean_description).lower()])}
+                {"type": "text", "text": "Other Keywords: "},
+                {"type": "text", "text": ", ".join(find_keywords_in_text(OTHER_KEYWORDS, entry.title + ' ' + clean_description))}
             ]},
             {"type": "heading", "attrs": {"level": 3}, "content": [{"type": "text", "text": "Action Required"}]},
             {"type": "paragraph", "content": [{"type": "text", "text": "Please review this security alert and determine if any action is required for our environment."}]},
@@ -331,9 +387,8 @@ def create_jira_ticket(entry):
             "project": {"key": JIRA_PROJECT_KEY},
             "summary": title,
             "description": description,
-            "issuetype": {"name": "Sub-task"},
-            "parent": {"key": JIRA_EPIC_KEY},
-            "priority": {"name": "Medium"}
+            "issuetype": {"name": "Task"},
+            "parent": {"key": JIRA_EPIC_KEY}
         }
     }
     try:
@@ -354,11 +409,10 @@ def process_and_notify(entries):
     for entry in entries:
         ticket_key = create_jira_ticket(entry)
         post_to_slack(entry, ticket_key)
+        link = getattr(entry, "link", None)
+        if link:
+            seen_links.add(link)
+            persist_seen_cache()
 
 if matched_entries:
     process_and_notify(matched_entries)
-
-if new_links:
-    seen_links.update(new_links)
-    with open(CACHE_FILE, "w") as f:
-        json.dump(list(seen_links), f)
