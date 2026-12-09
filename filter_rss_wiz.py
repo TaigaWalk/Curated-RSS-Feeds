@@ -151,7 +151,7 @@ rss = Element("rss", version="2.0")
 channel = SubElement(rss, "channel")
 SubElement(channel, "title").text = "Filtered - Wiz Cloud Threat Landscape"
 SubElement(channel, "link").text = SOURCE_FEED
-SubElement(channel, "description").text = "Filtered Wiz Cloud Threat Landscape RSS entries for Arcadia"
+SubElement(channel, "description").text = "Filtered Wiz Cloud Threat Landscape RSS entries"
 
 new_links = set()
 matched_entries = []

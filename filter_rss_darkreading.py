@@ -116,7 +116,7 @@ rss = Element("rss", version="2.0")
 channel = SubElement(rss, "channel")
 SubElement(channel, "title").text = "Filtered - Dark Reading"
 SubElement(channel, "link").text = SOURCE_FEED
-SubElement(channel, "description").text = "Filtered Dark Reading entries for Arcadia"
+SubElement(channel, "description").text = "Filtered Dark Reading entries"
 
 new_links = set()
 matched_entries = []

@@ -239,14 +239,14 @@ def check_message_acknowledgments():
             # Extract ticket key from message - handle multiple patterns
             import re
             
-            # Pattern 1: Standard bot format: JIRA Ticket: <***/browse/SPCOPS-1975|SPCOPS-1975>
+            # Pattern 1: Standard bot format: JIRA Ticket: <***/browse/PROJ-1234|PROJ-1234>
             ticket_match = re.search(r'JIRA [Tt]icket:?\s*<[^>]*/([A-Z]+-\d+)\|[A-Z]+-\d+>', text)
             
-            # Pattern 2: Plain text ticket references: SPCOPS-1975
+            # Pattern 2: Plain text ticket references: PROJ-1234
             if not ticket_match:
                 ticket_match = re.search(r'([A-Z]+-\d+)', text)
             
-            # Pattern 3: JIRA URLs: https://.../browse/SPCOPS-1975
+            # Pattern 3: JIRA URLs: https://.../browse/PROJ-1234
             if not ticket_match:
                 ticket_match = re.search(r'https?://[^/]*/browse/([A-Z]+-\d+)', text)
             

@@ -117,7 +117,7 @@ rss = Element("rss", version="2.0")
 channel = SubElement(rss, "channel")
 SubElement(channel, "title").text = "Filtered - CISA Advisories"
 SubElement(channel, "link").text = SOURCE_FEED
-SubElement(channel, "description").text = "Filtered CISA advisories for Arcadia-relevant threats"
+SubElement(channel, "description").text = "Filtered CISA advisories for relevant threats"
 
 new_links = set()
 matched_entries = []
