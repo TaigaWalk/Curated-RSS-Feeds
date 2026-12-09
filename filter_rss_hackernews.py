@@ -115,7 +115,7 @@ rss = Element("rss", version="2.0")
 channel = SubElement(rss, "channel")
 SubElement(channel, "title").text = "Filtered - Hacker News"
 SubElement(channel, "link").text = SOURCE_FEED
-SubElement(channel, "description").text = "Hacker News alerts filtered for Arcadia-relevant products and threats"
+SubElement(channel, "description").text = "Hacker News alerts filtered for relevant products and threats"
 
 new_links = set()
 matched_entries = []

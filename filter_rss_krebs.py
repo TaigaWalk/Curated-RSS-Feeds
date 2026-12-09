@@ -118,7 +118,7 @@ rss = Element("rss", version="2.0")
 channel = SubElement(rss, "channel")
 SubElement(channel, "title").text = "Filtered - Krebs on Security"
 SubElement(channel, "link").text = SOURCE_FEED
-SubElement(channel, "description").text = "Filtered Krebs on Security entries for Arcadia"
+SubElement(channel, "description").text = "Filtered Krebs on Security entries"
 
 new_links = set()
 matched_entries = []
